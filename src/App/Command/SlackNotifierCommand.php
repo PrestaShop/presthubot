@@ -54,6 +54,11 @@ class SlackNotifierCommand extends Command
     protected string $slackChannelTeamAutoUpgrade;
 
     /**
+     * @var array<string>
+     */
+    private array $failedChecks = [];
+
+    /**
      * @var int
      */
     private const NUM_PR_FOR_MAINTAINERS = 5;
@@ -223,44 +228,45 @@ class SlackNotifierCommand extends Command
         $slackMessageQAFunctional[] = $title;
 
         // Check Status
-        $slackMessageQAAutomation[] = $this->checkStatusNightly();
+        $slackMessageQAAutomation[] = $this->runCheck('Nightly status', $this->checkStatusNightly(...), '', $output);
 
         // Check Status AutoUpgrade
-        $slackMessageQAAutomation[] = $this->checkStatusNightlyAutoUpgrade();
-        $slackMessageTeamAutoUpgrade[] = $this->checkStatusNightlyAutoUpgrade();
+        $autoUpgradeStatus = $this->runCheck('AutoUpgrade nightly status', $this->checkStatusNightlyAutoUpgrade(...), '', $output);
+        $slackMessageQAAutomation[] = $autoUpgradeStatus;
+        $slackMessageTeamAutoUpgrade[] = $autoUpgradeStatus;
 
         // Check PR Priority to Review
-        $slackMessageQAAutomation[] = $this->checkPRE2EToReview();
+        $slackMessageQAAutomation[] = $this->runCheck('E2E PRs to review', $this->checkPRE2EToReview(...), '', $output);
 
         // Check Scenarios on JIRA (which are automated and need a Github Path)
-        $slackMessageQAAutomation[] = $this->checkScenariosJIRANeedPath();
+        $slackMessageQAAutomation[] = $this->runCheck('JIRA scenarios without path', $this->checkScenariosJIRANeedPath(...), '', $output);
 
         // Check Scenarios on JIRA (which are automated and have an invalid Github Path)
-        $slackMessageQAAutomation[] = $this->checkScenariosJIRAInvalidPath();
+        $slackMessageQAAutomation[] = $this->runCheck('JIRA scenarios with an invalid path', $this->checkScenariosJIRAInvalidPath(...), '', $output);
 
         // Check Scenarios on JIRA (which are automated and have an invalid Title)
-        $slackMessageQAAutomation[] = $this->checkScenariosJIRAInvalidTitle();
+        $slackMessageQAAutomation[] = $this->runCheck('JIRA scenarios with an invalid title', $this->checkScenariosJIRAInvalidTitle(...), '', $output);
 
         // Check ToDo on JIRA (which should be closed after being solved)
-        $slackMessageQAAutomation[] = $this->checkToDoJIRA();
+        $slackMessageQAAutomation[] = $this->runCheck('JIRA ToDo', $this->checkToDoJIRA(...), '', $output);
 
         // Check QA Stats
-        $slackMessageQAFunctional[] = $this->checkStatsQA();
+        $slackMessageQAFunctional[] = $this->runCheck('QA stats', $this->checkStatsQA(...), '', $output);
 
         // Check PR Priority to Test
-        $slackMessageQAFunctional[] = $this->checkPRReadyToTest();
+        $slackMessageQAFunctional[] = $this->runCheck('PRs ready to test', $this->checkPRReadyToTest(...), '', $output);
 
         // Check PR Priority to Test
-        $slackMessageQAFunctional[] = $this->checkIssuesNeedUITests();
+        $slackMessageQAFunctional[] = $this->runCheck('Issues needing UI tests', $this->checkIssuesNeedUITests(...), '', $output);
 
         // Get PR to Review for Core Team
-        $slackMessageCoreMembers[] = $this->checkPRReadyToReviewForCoreTeam();
+        $slackMessageCoreMembers[] = $this->runCheck('PRs to review for the core team', $this->checkPRReadyToReviewForCoreTeam(...), [], $output);
 
         // Get PR to Check Naming for CoreTeam
-        $slackMessageCoreMembers[] = $this->checkPRNaming();
+        $slackMessageCoreMembers[] = $this->runCheck('PR naming', $this->checkPRNaming(...), [], $output);
 
         // Send Message to Merge to Develop for CoreTeam
-        $slackMessageCoreMembers[] = $this->needMergeToDevelop();
+        $slackMessageCoreMembers[] = $this->runCheck('Merge to develop reminder', $this->needMergeToDevelop(...), [], $output);
 
         // Send message to Slack
         foreach ($slackMessageQAAutomation as $message) {
@@ -278,7 +284,32 @@ class SlackNotifierCommand extends Command
             }
         }
 
-        return 0;
+        if (!empty($this->failedChecks)) {
+            $output->writeln(sprintf('<error>Failed checks: %s</error>', implode(', ', $this->failedChecks)));
+
+            return Command::FAILURE;
+        }
+
+        return Command::SUCCESS;
+    }
+
+    /**
+     * A failing check must not prevent the reports of the other checks from being sent.
+     *
+     * @param string|array<string, string> $fallback
+     *
+     * @return string|array<string, string>
+     */
+    private function runCheck(string $checkName, callable $check, string|array $fallback, OutputInterface $output): string|array
+    {
+        try {
+            return $check();
+        } catch (\Throwable $exception) {
+            $this->failedChecks[] = $checkName;
+            $output->writeln(sprintf('<error>%s failed: %s</error>', $checkName, $exception->getMessage()));
+
+            return $fallback;
+        }
     }
 
     protected function checkIssuesNeedUITests(): string
