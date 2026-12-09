@@ -45,6 +45,13 @@ class Github
     public const PULL_REQUEST_STATE_REQUEST_CHANGES = 'REQUEST_CHANGES';
     public const PULL_REQUEST_STATE_COMMENT = 'COMMENT';
 
+    private const GRAPHQL_SEARCH_MAX_ATTEMPTS = 5;
+
+    /**
+     * Seconds, multiplied by the attempt number.
+     */
+    private const GRAPHQL_SEARCH_RETRY_DELAY = 15;
+
     public function __construct(?string $ghToken = null)
     {
         $filesystemAdapter = new Local(__DIR__ . '/../../../var/');
@@ -407,14 +414,24 @@ class Github
 
     private function apiSearchGraphQL(string $graphQLQuery): array
     {
-        do {
+        for ($attempt = 1;; ++$attempt) {
             try {
                 $resultPage = $this->client->api('graphql')->execute($graphQLQuery, []);
+                // A search GitHub cuts at its timeout answers 200 with an empty or truncated body, returned as a string
+                if (is_array($resultPage) && isset($resultPage['data']['search'])) {
+                    return $resultPage;
+                }
+                $error = 'no search result in the response';
             } catch (\RuntimeException $e) {
+                $error = mb_substr($e->getMessage(), 0, 200);
             }
-        } while (!isset($resultPage));
 
-        return $resultPage ?? [];
+            if ($attempt === self::GRAPHQL_SEARCH_MAX_ATTEMPTS) {
+                throw new RuntimeException(sprintf('GitHub GraphQL search failed %d times, last error: %s', $attempt, $error));
+            }
+            // Retrying at once only triggers the secondary rate limit
+            sleep(self::GRAPHQL_SEARCH_RETRY_DELAY * $attempt);
+        }
     }
 
     /**
