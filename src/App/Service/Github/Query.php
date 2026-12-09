@@ -68,6 +68,12 @@ class Query
     public const REQUEST_PR_WAITING_FOR_REVIEW = 'PR Waiting for Review';
 
     /**
+     * Pages of 100 results with their files, reviews and labels take 4 to 11 s to build,
+     * and GitHub cuts a GraphQL query at 10 s.
+     */
+    private const SEARCH_PAGE_SIZE = 25;
+
+    /**
      * @var string
      */
     protected $pageAfter = '';
@@ -141,7 +147,7 @@ class Query
     public function __toString(): string
     {
         return '{
-            search(query: "' . $this->getQuery() . '", type: ISSUE, last: 100' . ($this->getPageAfter() == '' ? '' : ', after: "' . $this->getPageAfter() . '"') . ') {
+            search(query: "' . $this->getQuery() . '", type: ISSUE, last: ' . self::SEARCH_PAGE_SIZE . ($this->getPageAfter() == '' ? '' : ', after: "' . $this->getPageAfter() . '"') . ') {
               issueCount
               pageInfo {
                 endCursor
