@@ -6,11 +6,11 @@ use Console\App\Service\FileSystem;
 use Console\App\Service\Github;
 use Console\App\Service\Github\Filters;
 use Console\App\Service\Github\Query;
-use Console\App\Service\JIRA;
 use Console\App\Service\PrestaShop\ModuleChecker;
 use Console\App\Service\PrestaShop\ModuleFetcher;
 use Console\App\Service\PrestaShop\NightlyBoard;
 use Console\App\Service\Slack;
+use Console\App\Service\Xray;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Input\InputOption;
@@ -39,9 +39,9 @@ class SlackNotifierCommand extends Command
      */
     protected $slack;
     /**
-     * @var JIRA
+     * @var Xray
      */
-    protected $jira;
+    protected $xray;
     /**
      * @var string
      */
@@ -191,11 +191,18 @@ class SlackNotifierCommand extends Command
                 $_ENV['SLACK_CHANNEL_TEAM_AUTOUPGRADE'] ?? null
             )
             ->addOption(
-                'jiraToken',
+                'xrayClientId',
                 null,
                 InputOption::VALUE_OPTIONAL,
                 '',
-                $_ENV['JIRA_TOKEN'] ?? null
+                $_ENV['XRAY_CLIENT_ID'] ?? null
+            )
+            ->addOption(
+                'xrayClientSecret',
+                null,
+                InputOption::VALUE_OPTIONAL,
+                '',
+                $_ENV['XRAY_CLIENT_SECRET'] ?? null
             )
             ->addOption(
                 'prestashopDirectory',
@@ -219,7 +226,7 @@ class SlackNotifierCommand extends Command
         $this->slackChannelQAAutomation = $input->getOption('slackChannelQAAutomation');
         $this->slackChannelQAFunctional = $input->getOption('slackChannelQAFunctional');
         $this->slackChannelTeamAutoUpgrade = $input->getOption('slackChannelTeamAutoUpgrade');
-        $this->jira = new JIRA($input->getOption('jiraToken'));
+        $this->xray = new Xray($input->getOption('xrayClientId'), $input->getOption('xrayClientSecret'));
         $this->psDirectory = $input->getOption('prestashopDirectory');
 
         $title = ':preston::date: Welcome to the PrestHubot Report of the day :date:';
@@ -333,7 +340,7 @@ class SlackNotifierCommand extends Command
 
     protected function checkScenariosJIRANeedPath(): string
     {
-        $results = $this->jira->findScenarios(5, false);
+        $results = $this->xray->findScenarios(5, false);
         if (empty($results)) {
             return '';
         }
@@ -341,7 +348,7 @@ class SlackNotifierCommand extends Command
         $slackMessage = ':large_blue_diamond: JIRA (Need a Github Path) :large_blue_diamond:' . PHP_EOL;
 
         foreach ($results as $resultIssue) {
-            $slackMessage .= ' • :large_blue_diamond: <https://forge.prestashop.com/browse/' . $resultIssue['key'] . '|' . $resultIssue['key'] . '> : ' . $resultIssue['fields']['summary'];
+            $slackMessage .= ' • :large_blue_diamond: <' . Xray::JIRA_BROWSE_URL . $resultIssue->key . '|' . $resultIssue->key . '> : ' . $resultIssue->summary;
             $slackMessage .= PHP_EOL;
         }
 
@@ -350,7 +357,7 @@ class SlackNotifierCommand extends Command
 
     protected function checkScenariosJIRAInvalidPath(): string
     {
-        $results = $this->jira->findScenarios(null, true);
+        $results = $this->xray->findScenarios(null, true);
         if (empty($results)) {
             return '';
         }
@@ -360,13 +367,13 @@ class SlackNotifierCommand extends Command
 
         foreach ($results as $resultIssue) {
             // Custom Field : Github Path
-            $scenarioPath = $resultIssue['fields']['customfield_12692'] . '.ts';
+            $scenarioPath = $resultIssue->githubPath . '.ts';
             if ($this->github->hasRepoFile('PrestaShop', 'PrestaShop', $scenarioPath)) {
                 continue;
             }
             ++$numInvalidPaths;
 
-            $slackMessage .= ' • :large_blue_diamond: <https://forge.prestashop.com/browse/' . $resultIssue['key'] . '|' . $resultIssue['key'] . '> : ' . $resultIssue['fields']['summary'] . ' (`' . $scenarioPath . '`)';
+            $slackMessage .= ' • :large_blue_diamond: <' . Xray::JIRA_BROWSE_URL . $resultIssue->key . '|' . $resultIssue->key . '> : ' . $resultIssue->summary . ' (`' . $scenarioPath . '`)';
             $slackMessage .= PHP_EOL;
 
             if ($numInvalidPaths === 5) {
@@ -379,7 +386,7 @@ class SlackNotifierCommand extends Command
 
     protected function checkScenariosJIRAInvalidTitle(): string
     {
-        $results = $this->jira->findScenarios(null, true);
+        $results = $this->xray->findScenarios(null, true);
         if (empty($results)) {
             return '';
         }
@@ -390,7 +397,7 @@ class SlackNotifierCommand extends Command
 
         foreach ($results as $resultIssue) {
             // Custom Field : Github Path
-            $scenarioPath = $resultIssue['fields']['customfield_12692'] . '.ts';
+            $scenarioPath = $resultIssue->githubPath . '.ts';
             if (!$this->github->hasRepoFile('PrestaShop', 'PrestaShop', $scenarioPath)) {
                 continue;
             }
@@ -399,16 +406,16 @@ class SlackNotifierCommand extends Command
             preg_match("#describe\('(.+)', async \(\) => {#m", $data, $matches);
             if (!isset($matches[1])) {
                 ++$numInvalidTitles;
-                $slackMessage .= ' • :large_blue_diamond: <https://forge.prestashop.com/browse/' . $resultIssue['key'] . '|' . $resultIssue['key'] . '> : ' . $resultIssue['fields']['summary'] . ' (No title found : `' . $scenarioPath . '`)';
+                $slackMessage .= ' • :large_blue_diamond: <' . Xray::JIRA_BROWSE_URL . $resultIssue->key . '|' . $resultIssue->key . '> : ' . $resultIssue->summary . ' (No title found : `' . $scenarioPath . '`)';
             } else {
-                if ($resultIssue['fields']['summary'] !== $matches[1]) {
+                if ($resultIssue->summary !== $matches[1]) {
                     ++$numInvalidTitles;
-                    $slackMessage .= ' • :large_blue_diamond: <https://forge.prestashop.com/browse/'
-                        . $resultIssue['key']
+                    $slackMessage .= ' • :large_blue_diamond: <' . Xray::JIRA_BROWSE_URL
+                        . $resultIssue->key
                         . '|'
-                        . $resultIssue['key']
+                        . $resultIssue->key
                         . '> : [JIRA] `'
-                        . $resultIssue['fields']['summary']
+                        . $resultIssue->summary
                         . '` (Title is different : [GH] `' .
                         $matches[1]
                         . '`)'
