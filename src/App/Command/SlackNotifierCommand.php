@@ -11,6 +11,7 @@ use Console\App\Service\PrestaShop\ModuleFetcher;
 use Console\App\Service\PrestaShop\NightlyBoard;
 use Console\App\Service\Slack;
 use Console\App\Service\Xray;
+use Console\App\Service\Xray\ScenarioTitle;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Input\InputOption;
@@ -391,10 +392,7 @@ class SlackNotifierCommand extends Command
             return '';
         }
 
-        $slackMessage = ':large_blue_diamond: JIRA (Have an invalid Title) :large_blue_diamond:' . PHP_EOL;
-        $numInvalidTitles = 0;
-        $numInvalidTitlesLimit = 10;
-
+        $lines = [];
         foreach ($results as $resultIssue) {
             // Custom Field : Github Path
             $scenarioPath = $resultIssue->githubPath . '.ts';
@@ -402,34 +400,36 @@ class SlackNotifierCommand extends Command
                 continue;
             }
 
-            $data = $this->github->getRepoFile('PrestaShop', 'PrestaShop', $scenarioPath);
-            // The first describe is the title of the scenario, also when the whole scenario is skipped
-            preg_match("#describe(?:\.skip|\.only)?\('(.+)', async \(\) => {#m", $data, $matches);
-            if (!isset($matches[1])) {
-                ++$numInvalidTitles;
-                $slackMessage .= ' • :large_blue_diamond: <' . Xray::JIRA_BROWSE_URL . $resultIssue->key . '|' . $resultIssue->key . '> : ' . $resultIssue->summary . ' (No title found : `' . $scenarioPath . '`)';
-            } else {
-                if ($resultIssue->summary !== $matches[1]) {
-                    ++$numInvalidTitles;
-                    $slackMessage .= ' • :large_blue_diamond: <' . Xray::JIRA_BROWSE_URL
-                        . $resultIssue->key
-                        . '|'
-                        . $resultIssue->key
-                        . '> : [JIRA] `'
-                        . $resultIssue->summary
-                        . '` (Title is different : [GH] `' .
-                        $matches[1]
-                        . '`)'
-                        . PHP_EOL;
-                }
-            }
-
-            if ($numInvalidTitles == $numInvalidTitlesLimit) {
-                break;
+            $title = ScenarioTitle::fromFile($this->github->getRepoFile('PrestaShop', 'PrestaShop', $scenarioPath));
+            $link = '<' . Xray::JIRA_BROWSE_URL . $resultIssue->key . '|' . $resultIssue->key . '>';
+            if (null === $title) {
+                $lines[] = ' • :large_blue_diamond: ' . $link . ' : ' . $resultIssue->summary . ' (No title found : `' . $scenarioPath . '`)';
+            } elseif ($resultIssue->summary !== $title) {
+                $lines[] = ' • :large_blue_diamond: ' . $link . ' : [JIRA] `' . $resultIssue->summary . '` (Title is different : [GH] `' . $title . '`)';
             }
         }
 
-        return $numInvalidTitles ? $slackMessage : '';
+        return $this->listWithTotal(':large_blue_diamond: JIRA (Have an invalid Title) :large_blue_diamond:', $lines, 10);
+    }
+
+    /**
+     * A section of the report: its first lines only, so that the Slack message stays readable, and the total when some
+     * are left out, so that the report never hides how many there are.
+     *
+     * @param string[] $lines
+     */
+    protected function listWithTotal(string $header, array $lines, int $limit): string
+    {
+        if (empty($lines)) {
+            return '';
+        }
+
+        $slackMessage = $header . PHP_EOL . implode(PHP_EOL, array_slice($lines, 0, $limit)) . PHP_EOL;
+        if (count($lines) > $limit) {
+            $slackMessage .= sprintf(' • … and %d more (%d in total)', count($lines) - $limit, count($lines)) . PHP_EOL;
+        }
+
+        return $slackMessage;
     }
 
     protected function checkToDoJIRA(): string
