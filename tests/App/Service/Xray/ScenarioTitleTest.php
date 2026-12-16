@@ -30,6 +30,22 @@ class ScenarioTitleTest extends TestCase
             "describe('Path a\\\\b', async () => {",
             'Path a\\b',
         ];
+        yield 'title on its own line, no async' => [
+            "describe(\n  'Regression - Currencies: Change currency precision',\n  async () => {",
+            'Regression - Currencies: Change currency precision',
+        ];
+        yield 'concatenated strings' => [
+            "describe('BO - Shop Parameters - Product Settings : Update Number of days for which '\n  + 'the product is considered \\'new\\'', async () => {",
+            "BO - Shop Parameters - Product Settings : Update Number of days for which the product is considered 'new'",
+        ];
+        yield 'arrow function without async' => [
+            "describe('BO - Orders - Orders : Filter the Orders table', () => {",
+            'BO - Orders - Orders : Filter the Orders table',
+        ];
+        yield 'describe with a variable as title' => [
+            "const title = 'x';\ndescribe(title, async () => {",
+            null,
+        ];
         yield 'no describe' => [
             "it('should login', async () => {",
             null,
