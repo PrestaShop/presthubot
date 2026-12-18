@@ -15,6 +15,7 @@ class RepositoryNameConverter
         'docs' => 'Changes in developer documentation sources',
         'devdocs-site' => 'Changes in developer documentation site',
         'ga.tests.ui.pr' => 'Automated tests on Pull Requests',
+        'ui-tests-stats' => 'UI tests statistics',
         'ps-docs-theme' => 'Changes in developer documentation theme',
         'php-coding-standards' => 'PHP Coding Standards',
         'php-dev-tools' => 'PHP Developer Tools',
