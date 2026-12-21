@@ -403,7 +403,8 @@ class SlackNotifierCommand extends Command
             }
 
             $data = $this->github->getRepoFile('PrestaShop', 'PrestaShop', $scenarioPath);
-            preg_match("#describe\('(.+)', async \(\) => {#m", $data, $matches);
+            // The first describe is the title of the scenario, also when the whole scenario is skipped
+            preg_match("#describe(?:\.skip|\.only)?\('(.+)', async \(\) => {#m", $data, $matches);
             if (!isset($matches[1])) {
                 ++$numInvalidTitles;
                 $slackMessage .= ' • :large_blue_diamond: <' . Xray::JIRA_BROWSE_URL . $resultIssue->key . '|' . $resultIssue->key . '> : ' . $resultIssue->summary . ' (No title found : `' . $scenarioPath . '`)';
