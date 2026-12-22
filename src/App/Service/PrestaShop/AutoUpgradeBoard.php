@@ -4,8 +4,11 @@ namespace Console\App\Service\PrestaShop;
 
 final class AutoUpgradeBoard
 {
+    private const STATUS_NO_TEST = ':warning: (no test run)';
+    private const STATUS_UNREADABLE = ':warning: (unreadable result, to check)';
+
     /**
-     * One line per minor version, with the number of its reports that passed, failed or ran no test.
+     * One line per minor version, with the number of its reports that passed, failed, could not be read or ran no test.
      *
      * @param array<array<string, mixed>> $reports
      *
@@ -17,9 +20,13 @@ final class AutoUpgradeBoard
         ksort($reports, SORT_NATURAL);
 
         $counts = [];
+        $noCount = array_fill_keys(
+            [':greenlight:', ':redlight:', self::STATUS_UNREADABLE, self::STATUS_NO_TEST],
+            0
+        );
         foreach ($reports as $version => $report) {
             $minorVersion = self::getMinorVersion((string) $version);
-            $counts[$minorVersion] ??= [':greenlight:' => 0, ':redlight:' => 0, ':warning: (no test run)' => 0];
+            $counts[$minorVersion] ??= $noCount;
             ++$counts[$minorVersion][self::getStatus($report['tests'] ?? [])];
         }
 
@@ -44,6 +51,9 @@ final class AutoUpgradeBoard
     }
 
     /**
+     * The nightly API gives "failed: 0" and no other count for a run whose results it could not read,
+     * which happens for runs with failed tests.
+     *
      * @param array<string, int|null> $tests
      */
     private static function getStatus(array $tests): string
@@ -52,6 +62,10 @@ final class AutoUpgradeBoard
             return ':redlight:';
         }
 
-        return empty($tests['passed']) ? ':warning: (no test run)' : ':greenlight:';
+        if (!isset($tests['passed'])) {
+            return self::STATUS_UNREADABLE;
+        }
+
+        return 0 === $tests['passed'] ? self::STATUS_NO_TEST : ':greenlight:';
     }
 }

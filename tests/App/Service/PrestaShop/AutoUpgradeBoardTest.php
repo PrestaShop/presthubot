@@ -29,7 +29,7 @@ class AutoUpgradeBoardTest extends TestCase
                 ' • Campaign `9.0` : 1 :greenlight:',
             ],
         ];
-        yield 'passed, failed and empty reports' => [
+        yield 'passed, failed, unreadable and empty reports' => [
             [
                 self::report('8.2.1', 80, 0),
                 self::report('8.2.2', 80, 0),
@@ -37,7 +37,7 @@ class AutoUpgradeBoardTest extends TestCase
                 self::report('8.2.4 (Channel:  PHP: 8.1)', 0, 0),
                 self::report('8.2.5', null, 0),
             ],
-            [' • Campaign `8.2` : 2 :greenlight: - 1 :redlight: - 2 :warning: (no test run)'],
+            [' • Campaign `8.2` : 2 :greenlight: - 1 :redlight: - 1 :warning: (unreadable result, to check) - 1 :warning: (no test run)'],
         ];
         yield 'report without results' => [
             [['version' => '8.2.1']],
