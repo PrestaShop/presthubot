@@ -6,6 +6,7 @@ use Console\App\Service\FileSystem;
 use Console\App\Service\Github;
 use Console\App\Service\Github\Filters;
 use Console\App\Service\Github\Query;
+use Console\App\Service\PrestaShop\AutoUpgradeBoard;
 use Console\App\Service\PrestaShop\ModuleChecker;
 use Console\App\Service\PrestaShop\ModuleFetcher;
 use Console\App\Service\PrestaShop\NightlyBoard;
@@ -526,44 +527,9 @@ class SlackNotifierCommand extends Command
     {
         $slackMessage = ':notebook_with_decorative_cover::up: Nightly Board (AutoUpgrade) :up::notebook_with_decorative_cover:' . PHP_EOL;
 
-        $reports = [];
-        foreach ($this->nightlyBoard->getCampaignReports(date('Y-m-d'), 'autoupgrade') as $report) {
-            $reports[$report['version']] = $report;
+        foreach (AutoUpgradeBoard::getLines($this->nightlyBoard->getCampaignReports(date('Y-m-d'), 'autoupgrade')) as $line) {
+            $slackMessage .= $line . PHP_EOL;
         }
-        ksort($reports, SORT_NATURAL);
-
-        $oldMinorVersion = null;
-        $numOK = $numKO = 0;
-        foreach ($reports as $report) {
-            // Fetch informations
-            preg_match('/([0-9\.]+)\s\(Channel:\s([a-z]+)?\sPHP:\s([0-9+\.]+)\)/', $report['version'], $datumReport);
-            list(, $version, $channel, $php) = $datumReport;
-            $minorVersion = substr_count($version, '.') === 3 ? substr($version, 0, 5) : substr($version, 0, 3);
-
-            // Change of campaign
-            if ($minorVersion !== $oldMinorVersion) {
-                if ($oldMinorVersion) {
-                    $slackMessage .= ($numOK > 0 ? $numOK . ' :greenlight:' : '');
-                    $slackMessage .= ($numOK > 0 && $numKO > 0 ? ' - ' : '');
-                    $slackMessage .= ($numKO > 0 ? $numOK . ' :redlight:' : '');
-                    $slackMessage .= PHP_EOL;
-                }
-
-                $oldMinorVersion = $minorVersion;
-                $slackMessage .= ' • Campaign `' . $minorVersion . '` : ';
-                $numOK = $numKO = 0;
-            }
-
-            $hasFailed = isset($report['tests'], $report['tests']['failed']);
-            $status = ($hasFailed && $report['tests']['failed'] == 0);
-            $numOK += $status ? 1 : 0;
-            $numKO += $status ? 0 : 1;
-        }
-
-        $slackMessage .= ($numOK > 0 ? $numOK . ' :greenlight:' : '');
-        $slackMessage .= ($numOK > 0 && $numKO > 0 ? ' - ' : '');
-        $slackMessage .= ($numKO > 0 ? $numOK . ' :redlight:' : '');
-        $slackMessage .= PHP_EOL;
 
         return $slackMessage;
     }
